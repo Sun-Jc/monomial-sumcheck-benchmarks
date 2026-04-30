@@ -19,6 +19,8 @@ fn bench_bn254(c: &mut Criterion) {
             let f_orig = make_bn254(1usize << n_usize);
             let g_orig = make_bn254(1usize << n_usize);
             let challenges = make_bn254(n_usize);
+            let initial_projective_claim =
+                init_sumcheck_deg2_projective_claim(&f_orig, &g_orig, BN254Fr::ZERO);
 
             let mut order = [0usize, 1, 2, 3];
             order.shuffle(&mut rand::thread_rng());
@@ -56,10 +58,11 @@ fn bench_bn254(c: &mut Criterion) {
                             b.iter_batched(
                                 || (f_orig.clone(), g_orig.clone()),
                                 |(mut f, mut g)| {
-                                    sumcheck_deg2_projective(
+                                    sumcheck_deg2_projective_compressed(
                                         &mut f,
                                         &mut g,
                                         &challenges,
+                                        initial_projective_claim,
                                         BN254Fr::ZERO,
                                     );
                                 },
@@ -72,10 +75,11 @@ fn bench_bn254(c: &mut Criterion) {
                             b.iter_batched(
                                 || (f_orig.clone(), g_orig.clone()),
                                 |(mut f, mut g)| {
-                                    sumcheck_deg2_projective_delayed_bn254(
+                                    sumcheck_deg2_projective_compressed_delayed_bn254(
                                         &mut f,
                                         &mut g,
                                         &challenges,
+                                        initial_projective_claim,
                                     );
                                 },
                                 criterion::BatchSize::LargeInput,
@@ -98,8 +102,14 @@ fn bench_bn254(c: &mut Criterion) {
             let challenges = make_bn254(n_usize);
             let eq_point = make_bn254(n_usize);
             let suffix_eq = build_suffix_eq_tables(&eq_point, BN254Fr::from(1u64));
+            let initial_projective_claim = init_sumcheck_deg2_eq_gruen_projective_claim(
+                &f_orig,
+                &g_orig,
+                &suffix_eq,
+                BN254Fr::ZERO,
+            );
 
-            let mut order = [0usize, 1, 2, 3];
+            let mut order = [0usize, 1, 2, 3, 4, 5];
             order.shuffle(&mut rand::thread_rng());
             for &idx in &order {
                 match idx {
@@ -168,6 +178,49 @@ fn bench_bn254(c: &mut Criterion) {
                                 criterion::BatchSize::LargeInput,
                             )
                         });
+                    }
+                    4 => {
+                        group.bench_with_input(
+                            BenchmarkId::new("projective_q0_q1", n),
+                            &n,
+                            |b, _| {
+                                b.iter_batched(
+                                    || (f_orig.clone(), g_orig.clone()),
+                                    |(mut f, mut g)| {
+                                        sumcheck_deg2_eq_gruen_projective_q0_q1(
+                                            &mut f,
+                                            &mut g,
+                                            &suffix_eq,
+                                            &challenges,
+                                            initial_projective_claim,
+                                            BN254Fr::ZERO,
+                                        );
+                                    },
+                                    criterion::BatchSize::LargeInput,
+                                )
+                            },
+                        );
+                    }
+                    5 => {
+                        group.bench_with_input(
+                            BenchmarkId::new("proj_delayed_q0_q1", n),
+                            &n,
+                            |b, _| {
+                                b.iter_batched(
+                                    || (f_orig.clone(), g_orig.clone()),
+                                    |(mut f, mut g)| {
+                                        sumcheck_deg2_eq_projective_q0_q1_delayed_bn254(
+                                            &mut f,
+                                            &mut g,
+                                            &suffix_eq,
+                                            &challenges,
+                                            initial_projective_claim,
+                                        );
+                                    },
+                                    criterion::BatchSize::LargeInput,
+                                )
+                            },
+                        );
                     }
                     _ => unreachable!(),
                 }

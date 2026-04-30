@@ -91,6 +91,65 @@ where
     }
 }
 
+pub fn init_sumcheck_deg2_projective_claim<F>(f: &[F], g: &[F], zero: F) -> F
+where
+    F: Copy + Add<Output = F> + AddAssign + Mul<Output = F>,
+{
+    let mut claim = zero;
+    for i in 0..f.len() {
+        claim += f[i] * g[i];
+    }
+    claim
+}
+
+/// Projective degree-2 with compressed round messages: send {1, inf}, derive 0.
+pub fn sumcheck_deg2_projective_compressed<F>(
+    f: &mut Vec<F>,
+    g: &mut Vec<F>,
+    challenges: &[F],
+    initial_claim: F,
+    zero: F,
+) where
+    F: Copy + Add<Output = F> + AddAssign + Sub<Output = F> + Mul<Output = F>,
+{
+    let mut claim = initial_claim;
+    for round in 0..challenges.len() {
+        let half = f.len() / 2;
+
+        let mut h1 = zero;
+        let mut h_inf = zero;
+
+        for j in 0..half {
+            let f0 = f[2 * j];
+            let fi = f[2 * j + 1];
+            let g0 = g[2 * j];
+            let gi = g[2 * j + 1];
+
+            h_inf += fi * gi;
+            h1 += (f0 + fi) * (g0 + gi);
+        }
+
+        let h0 = claim - h_inf;
+        black_box((h0, h1, h_inf));
+
+        let r = challenges[round];
+        claim = h0 + r * (h1 - h0 - h_inf) + (r * r) * h_inf;
+
+        for j in 0..half {
+            let f0 = f[2 * j];
+            let fi = f[2 * j + 1];
+            let g0 = g[2 * j];
+            let gi = g[2 * j + 1];
+
+            f[j] = f0 + r * fi;
+            g[j] = g0 + r * gi;
+        }
+
+        f.truncate(half);
+        g.truncate(half);
+    }
+}
+
 /// Gruen split-eq on Boolean basis.
 /// q1 and q_inf each cost one mul by eq_rest per pair.
 pub fn sumcheck_deg2_eq_gruen_boolean<F>(
@@ -173,6 +232,86 @@ pub fn sumcheck_deg2_eq_gruen_projective<F>(
         black_box((q1, q_inf));
 
         let r = challenges[round];
+        for j in 0..half {
+            let f0 = f[2 * j];
+            let fi = f[2 * j + 1];
+            let g0 = g[2 * j];
+            let gi = g[2 * j + 1];
+
+            f[j] = f0 + r * fi;
+            g[j] = g0 + r * gi;
+        }
+
+        f.truncate(half);
+        g.truncate(half);
+    }
+}
+
+pub fn init_sumcheck_deg2_eq_gruen_projective_claim<F>(
+    f: &[F],
+    g: &[F],
+    suffix_eq: &[Vec<F>],
+    zero: F,
+) -> F
+where
+    F: Copy + Add<Output = F> + AddAssign + Mul<Output = F>,
+{
+    let half = f.len() / 2;
+    let eq_rest = &suffix_eq[1];
+    let mut q0 = zero;
+    let mut q_inf = zero;
+
+    for j in 0..half {
+        let f0 = f[2 * j];
+        let fi = f[2 * j + 1];
+        let g0 = g[2 * j];
+        let gi = g[2 * j + 1];
+        let ew = eq_rest[j];
+
+        q0 += f0 * g0 * ew;
+        q_inf += fi * gi * ew;
+    }
+
+    q0 + q_inf
+}
+
+/// Gruen split-eq on projective basis, sending {0, 1} and deriving infinity.
+pub fn sumcheck_deg2_eq_gruen_projective_q0_q1<F>(
+    f: &mut Vec<F>,
+    g: &mut Vec<F>,
+    suffix_eq: &[Vec<F>],
+    challenges: &[F],
+    initial_claim: F,
+    zero: F,
+) where
+    F: Copy + Add<Output = F> + AddAssign + Sub<Output = F> + Mul<Output = F>,
+{
+    let n = challenges.len();
+    let mut claim = initial_claim;
+    for round in 0..n {
+        let half = f.len() / 2;
+        let eq_rest = &suffix_eq[round + 1];
+
+        let mut q0 = zero;
+        let mut q1 = zero;
+
+        for j in 0..half {
+            let f0 = f[2 * j];
+            let fi = f[2 * j + 1];
+            let g0 = g[2 * j];
+            let gi = g[2 * j + 1];
+            let ew = eq_rest[j];
+
+            q0 += f0 * g0 * ew;
+            q1 += (f0 + fi) * (g0 + gi) * ew;
+        }
+
+        let q_inf = claim - q0;
+        black_box((q0, q1, q_inf));
+
+        let r = challenges[round];
+        claim = q0 + r * (q1 - q0 - q_inf) + (r * r) * q_inf;
+
         for j in 0..half {
             let f0 = f[2 * j];
             let fi = f[2 * j + 1];

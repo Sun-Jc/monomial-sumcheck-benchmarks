@@ -252,6 +252,52 @@ pub fn sumcheck_deg2_projective_delayed_bn254(
     }
 }
 
+pub fn sumcheck_deg2_projective_compressed_delayed_bn254(
+    f: &mut Vec<BN254Fr>,
+    g: &mut Vec<BN254Fr>,
+    challenges: &[BN254Fr],
+    initial_claim: BN254Fr,
+) {
+    let mut claim = initial_claim;
+    for round in 0..challenges.len() {
+        let half = f.len() / 2;
+
+        let mut h1 = BN254Accum::zero();
+        let mut h_inf = BN254Accum::zero();
+
+        for j in 0..half {
+            let f0 = f[2 * j];
+            let fi = f[2 * j + 1];
+            let g0 = g[2 * j];
+            let gi = g[2 * j + 1];
+
+            let sf = f0 + fi;
+            let sg = g0 + gi;
+            h1.fmadd(sf, sg);
+            h_inf.fmadd(fi, gi);
+        }
+
+        let h1 = h1.reduce();
+        let h_inf = h_inf.reduce();
+        let h0 = claim - h_inf;
+        black_box((h0, h1, h_inf));
+
+        let r = challenges[round];
+        claim = h0 + r * (h1 - h0 - h_inf) + (r * r) * h_inf;
+
+        for j in 0..half {
+            let f0 = f[2 * j];
+            let fi = f[2 * j + 1];
+            let g0 = g[2 * j];
+            let gi = g[2 * j + 1];
+            f[j] = f0 + r * fi;
+            g[j] = g0 + r * gi;
+        }
+        f.truncate(half);
+        g.truncate(half);
+    }
+}
+
 pub fn sumcheck_deg2_eq_projective_delayed_bn254(
     f: &mut Vec<BN254Fr>,
     g: &mut Vec<BN254Fr>,
@@ -282,6 +328,56 @@ pub fn sumcheck_deg2_eq_projective_delayed_bn254(
         black_box((q1.reduce(), q_inf.reduce()));
 
         let r = challenges[round];
+        for j in 0..half {
+            let f0 = f[2 * j];
+            let fi = f[2 * j + 1];
+            let g0 = g[2 * j];
+            let gi = g[2 * j + 1];
+            f[j] = f0 + r * fi;
+            g[j] = g0 + r * gi;
+        }
+        f.truncate(half);
+        g.truncate(half);
+    }
+}
+
+pub fn sumcheck_deg2_eq_projective_q0_q1_delayed_bn254(
+    f: &mut Vec<BN254Fr>,
+    g: &mut Vec<BN254Fr>,
+    suffix_eq: &[Vec<BN254Fr>],
+    challenges: &[BN254Fr],
+    initial_claim: BN254Fr,
+) {
+    let n = challenges.len();
+    let mut claim = initial_claim;
+    for round in 0..n {
+        let half = f.len() / 2;
+        let eq_rest = &suffix_eq[round + 1];
+
+        let mut q0 = BN254Accum::zero();
+        let mut q1 = BN254Accum::zero();
+
+        for j in 0..half {
+            let f0 = f[2 * j];
+            let fi = f[2 * j + 1];
+            let g0 = g[2 * j];
+            let gi = g[2 * j + 1];
+            let ew = eq_rest[j];
+
+            let sf = f0 + fi;
+            let sg = g0 + gi;
+            q0.fmadd(f0 * g0, ew);
+            q1.fmadd(sf * sg, ew);
+        }
+
+        let q0 = q0.reduce();
+        let q1 = q1.reduce();
+        let q_inf = claim - q0;
+        black_box((q0, q1, q_inf));
+
+        let r = challenges[round];
+        claim = q0 + r * (q1 - q0 - q_inf) + (r * r) * q_inf;
+
         for j in 0..half {
             let f0 = f[2 * j];
             let fi = f[2 * j + 1];
